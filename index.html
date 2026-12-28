@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d10" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>ЛИХИЕ: СВОЙ ПУТЬ — FPP Landscape</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: rgba(16, 20, 26, 0.88);
+      --border: rgba(214, 196, 156, 0.25);
+      --text: #ece7dc;
+      --muted: #9fa6b2;
+      --accent: #e09f3e;
+      --danger: #d9534f;
+      --ok: #5cb85c;
+      --sat: env(safe-area-inset-top, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #app {
+      position: relative; width: 100%; height: 100%;
+      padding: var(--sat) var(--sar) var(--sab) var(--sal);
+    }
+    canvas#view {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      display: block; background: #07090c;
+    }
+    .hud-bar {
+      position: absolute; top: calc(8px + var(--sat)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar));
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+      pointer-events: none; z-index: 10;
+    }
+    .chip {
+      pointer-events: auto;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 9px; font-size: 12px; line-height: 1.2;
+      backdrop-filter: blur(6px);
+    }
+    .chip strong { color: var(--accent); }
+    .chip.warn strong { color: var(--danger); }
+    button {
+      background: rgba(32, 38, 48, 0.92); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 10px; font-size: 12px; cursor: pointer;
+    }
+    button:active { transform: scale(0.97); }
+    button.primary { border-color: var(--accent); color: var(--accent); }
+    button.danger { border-color: var(--danger); color: #ff9c99; }
+    .touch-left, .touch-right {
+      position: absolute; bottom: calc(12px + var(--sab)); z-index: 12;
+      display: flex; gap: 8px; align-items: flex-end;
+    }
+    .touch-left { left: calc(12px + var(--sal)); }
+    .touch-right { right: calc(12px + var(--sar)); flex-direction: column; align-items: flex-end; }
+    .pad {
+      display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px;
+    }
+    .pad button { font-weight: 700; font-size: 14px; padding: 0; }
+    .action-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    #dialogBox {
+      position: absolute; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%);
+      width: min(680px, calc(100vw - 32px));
+      background: rgba(12, 15, 20, 0.96); border: 1px solid var(--accent);
+      border-radius: 8px; padding: 12px 14px; z-index: 25; display: none;
+    }
+    #timerBarWrap { height: 4px; background: #262c36; border-radius: 2px; overflow: hidden; margin: 6px 0 10px; }
+    #timerBar { height: 100%; width: 100%; background: var(--accent); }
+    .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+    #drawer {
+      position: absolute; top: calc(48px + var(--sat)); right: calc(12px + var(--sar));
+      width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 110px);
+      overflow: auto; background: rgba(13, 16, 22, 0.97); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; z-index: 22; display: none; font-size: 12px;
+    }
+    pre {
+      background: #07090d; border: 1px solid rgba(255,255,255,0.08);
+      padding: 8px; border-radius: 6px; overflow: auto; max-height: 200px; font-size: 11px;
+    }
+    #rotateOverlay {
+      position: fixed; inset: 0; background: #090b0f; z-index: 99;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; gap: 12px;
+    }
+    @media (orientation: portrait) and (max-width: 960px) {
+      #rotateOverlay.enforced { display: flex; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+
+  <div class="hud-bar">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div class="chip" id="hudMode">FPP: <strong>УЛИЦА</strong></div>
+      <div class="chip" id="hudWanted">РОЗЫСК: <strong>0</strong> | ОРИЕНТИРОВКА: <strong>0</strong></div>
+      <div class="chip" id="hudWeather">ПОГОДА: <strong>ДОЖДЬ</strong></div>
+      <div class="chip warn" id="hudLock" style="display:none;">ЗАМОК ДИАЛОГА</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div class="chip" id="hudFps">FPS: <strong>--</strong> (1% low: <strong>--</strong>)</div>
+      <button id="btnCar" class="primary">Салон 2109</button>
+      <button id="btnPrison" class="danger">В СИЗО</button>
+      <button id="btnDialog">Диалог</button>
+      <button id="btnPanel">Сейв / Миграция</button>
+      <button id="btnLandscape">Landscape Lock</button>
+    </div>
+  </div>
+
+  <div class="touch-left">
+    <div class="pad">
+      <div></div><button data-act="fwd">W</button><div></div>
+      <button data-act="left">A</button><button data-act="back">S</button><button data-act="right">D</button>
+    </div>
+  </div>
+
+  <div class="touch-right">
+    <div class="action-row">
+      <button data-act="turnL">◀ Поворот</button>
+      <button data-act="turnR">Поворот ▶</button>
+      <button data-act="weather">Погода</button>
+      <button data-act="fov">FOV</button>
+      <button data-act="bob">Bob</button>
+    </div>
+  </div>
+
+  <div id="dialogBox">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong id="dialogTitle">Разговор</strong>
+      <span id="dialogTimerTxt" style="font-size:12px;color:var(--accent);"></span>
+    </div>
+    <div id="timerBarWrap"><div id="timerBar"></div></div>
+    <p id="dialogText" style="margin:0 0 10px;font-size:13px;line-height:1.4;"></p>
+    <div class="choices" id="dialogChoices"></div>
+  </div>
+
+  <div id="drawer">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong>Сохранение, бэкап и мигратор 0.9.0 → 1.0.0</strong>
+      <button id="btnCloseDrawer">✕</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+      <button id="btnSaveManual">Shelter Save</button>
+      <button id="btnSaveSuspend">Suspend Save</button>
+      <button id="btnMigrateTest">Миграция + *.bak</button>
+      <button id="btnCloudConflict">Конфликт облака</button>
+      <button id="btnEndingEval">Оценка концовки</button>
+      <button id="btnExportTrace">Экспорт trace_id</button>
+    </div>
+    <div id="drawerStatus" style="color:var(--ok);margin-bottom:6px;">Готово.</div>
+    <pre id="drawerJson"></pre>
+  </div>
+
+  <div id="rotateOverlay" class="enforced">
+    <div style="font-size:36px;">↻</div>
+    <h2 style="margin:0;">Поверните телефон горизонтально</h2>
+    <p style="color:var(--muted);max-width:340px;margin:0;">
+      «ЛИХИЕ: СВОЙ ПУТЬ» рассчитан на ландшафтный экран (Safe Area, салон 2109 и таймеры диалогов).
+    </p>
+    <button id="btnBypassRotate" class="primary">Продолжить в тесте</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  // === PWA-МАНИФЕСТ И SERVICE WORKER В ОДНОМ ФАЙЛЕ (HTTPS-КОНТЕКСТ) ===
+  try {
+    const manifestObj = {
+      name: "ЛИХИЕ: СВОЙ ПУТЬ",
+      short_name: "ЛИХИЕ",
+      start_url: "./",
+      display: "fullscreen",
+      orientation: "landscape",
+      background_color: "#0b0d10",
+      theme_color: "#0b0d10"
+    };
+    const mBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
+    const link = document.createElement("link");
+    link.rel = "manifest";
+    link.href = URL.createObjectURL(mBlob);
+    document.head.appendChild(link);
+  } catch (_) {}
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+    const swCode = `
+      const C = "likhie-single-v1.0.0";
+      self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll([location.href]))); self.skipWaiting(); });
+      self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))); self.clients.claim(); });
+      self.addEventListener("fetch", e => { if (e.request.method === "GET") e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))); });
+    `;
+    const swUrl = URL.createObjectURL(new Blob([swCode], { type: "application/javascript" }));
+    navigator.serviceWorker.register(swUrl).catch(() => {});
+  }
+
+  // === AUTO-LOD & 1% LOW FPS ===
+  class AutoLodController {
+    constructor(cfg) {
+      this.cfg = cfg;
+      this.times = [];
+      this.scale = cfg.render.resolution_scale_base;
+      this.rain = cfg.lighting_and_weather.precipitation_density;
+      this.lights = cfg.lighting_and_weather.max_dynamic_lights;
+      this.lastAdjust = -99999;
+      this.lastAction = "HOLD";
+    }
+    record(dtMs, nowMs) {
+      this.times.push(Math.min(250, Math.max(1, dtMs)));
+      if (this.times.length > 240) this.times.shift();
+      const stats = this.stats();
+      if (this.times.length >= 45 && nowMs - this.lastAdjust > 2500) {
+        if (stats.p1Low < this.cfg.render.target_fps) {
+          if (this.scale > this.cfg.render.resolution_scale_min + 0.02) {
+            this.scale = Math.max(this.cfg.render.resolution_scale_min, +(this.scale - 0.1).toFixed(2));
+            this.lastAdjust = nowMs; this.lastAction = "SCALE_DOWN";
+          } else if (this.rain > 0.25) {
+            this.rain = Math.max(0.25, +(this.rain - 0.15).toFixed(2));
+            this.lastAdjust = nowMs; this.lastAction = "RAIN_DOWN";
+          } else if (this.lights > 1) {
+            this.lights -= 1;
+            this.lastAdjust = nowMs; this.lastAction = "LIGHTS_DOWN";
+          }
+        } else if (stats.p1Low >= this.cfg.render.target_fps + 6) {
+          if (this.scale < this.cfg.render.resolution_scale_base - 0.02) {
+            this.scale = Math.min(this.cfg.render.resolution_scale_base, +(this.scale + 0.05).toFixed(2));
+            this.lastAdjust = nowMs; this.lastAction = "RECOVER_UP";
+          } else if (this.rain < this.cfg.lighting_and_weather.precipitation_density - 0.02) {
+            this.rain = Math.min(this.cfg.lighting_and_weather.precipitation_density, +(this.rain + 0.1).toFixed(2));
+            this.lastAdjust = nowMs; this.lastAction = "RECOVER_UP";
+          }
+        }
+      }
+      return { ...stats, scale: this.scale, rain: this.rain, lights: this.lights, action: this.lastAction };
+    }
+    stats() {
+      if (!this.times.length) return { avg: 60, p1Low: 60 };
+      const avgMs = this.times.reduce((a, b) => a + b, 0) / this.times.length;
+      const sorted = [...this.times].sort((a, b) => b - a);
+      const k = Math.max(1, Math.ceil(sorted.length * 0.01));
+      const p1Ms = sorted.slice(0, k).reduce((a, b) => a + b, 0) / k;
+      return { avg: 1000 / avgMs, p1Low: 1000 / p1Ms };
+    }
+  }
+
+  // === СОСТОЯНИЕ И ПРЕСЕТЫ FPP ===
+  const deviceClass = /Mobi|Android/i.test(navigator.userAgent) ? "phone" : "pc";
+  const presets = {
+    phone:  { fov: 80, bob: 30, scaleBase: 0.85, scaleMin: 0.65, lights: 2 },
+    tablet: { fov: 85, bob: 38, scaleBase: 0.90, scaleMin: 0.75, lights: 3 },
+    pc:     { fov: 95, bob: 45, scaleBase: 1.00, scaleMin: 0.85, lights: 6 }
+  };
+  const p = presets[deviceClass];
+  const autoLod = new AutoLodController({
+    render: { resolution_scale_base: p.scaleBase, resolution_scale_min: p.scaleMin, target_fps: 60 },
+    lighting_and_weather: { max_dynamic_lights: p.lights, precipitation_density: 0.7 }
+  });
+
+  const state = {
+    trace_id: "TRC-" + Date.now().toString(36).toUpperCase(),
+    header: {
+      slot_id: "live_slot",
+      slot_type: "autosave",
+      schema_version: "1.0.0",
+      migrated_from: null,
+      device_origin: deviceClass,
+      revision_counter: 1,
+      checkpoint_id: "zarechensk_street_01"
+    },
+    viewMode: "street",
+    player: { x: 2.5, y: 2.5, angle: 0.4 },
+    weather: "rain",
+    wanted: { wanted_live: 1, wanted_bounty: 25 },
+    reputation: { respect: 50, fear: 35, trust: 60, fame: 20, maks: 70 },
+    narrative: {
+      world_tags: [{ id: "tracing_father_1989", locked_for_rollback: false }],
+      echo_flags: [],
+      unlocked_endings: []
+    },
+    vehicle: {
+      model_id: "vaz_2109_zarechensk",
+      trunk_stash: { capacity_max: 2, items: [{ item_id: "doc_01", heat_risk: 10 }, { item_id: "file_89", heat_risk: 65 }] }
+    },
+    garage_14_rebuild_box: [],
+    prison: {
+      in_custody: false,
+      intake_checkpoint_id: null,
+      days_served: 0,
+      exit_type: "none",
+      contraband_seized: [{ item_id: "ledger_copy", heat_risk: 70 }]
+    },
+    first_person: { camera_mode: "first_person", fov_deg: p.fov, head_bob_pct: p.bob },
+    anti_save_scam: { dialog_timer_lock: false, pending_suspend_delete: false },
+    cloud: { last_remote_rev: 1, quarantine: [] }
+  };
+
+  // === МИГРАТОР 0.9.0 -> 1.0.0 + БЭКАП *.bak ===
+  function migrate090To100(raw090) {
+    const slot = structuredClone(raw090);
+    const aliases = { sold_market_deal: "sold_deal", case_1989_lead: "tracing_father_1989" };
+    slot.narrative.world_tags = slot.narrative.world_tags.map(t => ({ ...t, id: aliases[t.id] || t.id }));
+    const stash = slot.vehicle.trunk_stash;
+    if (stash.items.length > stash.capacity_max) {
+      slot.garage_14_rebuild_box = [...(slot.garage_14_rebuild_box || []), ...stash.items.splice(stash.capacity_max)];
+    }
+    if (slot.header.slot_type === "suspend" && !slot.prison?.in_custody) {
+      slot.wanted.wanted_live = 0;
+      slot.anti_save_scam.pending_suspend_delete = true;
+    }
+    if (slot.prison?.exit_type === "investigator_deal") {
+      slot.narrative.echo_flags = Array.from(new Set([...slot.narrative.echo_flags, "prison_deal_pavel"]));
+      slot.narrative.world_tags.push({ id: "sold_deal", locked_for_rollback: true });
+    }
+    if (slot.prison?.exit_type === "escape") {
+      slot.wanted.wanted_live = Math.max(slot.wanted.wanted_live, 3);
+      const high = (slot.prison.contraband_seized || []).filter(i => i.heat_risk >= 50);
+      slot.garage_14_rebuild_box = [...(slot.garage_14_rebuild_box || []), ...high];
+    }
+    slot.header.migrated_from = slot.header.schema_version;
+    slot.header.schema_version = "1.0.0";
+    slot.header.revision_counter += 1;
+    return slot;
+  }
+
+  // === ОРИЕНТАЦИЯ (LANDSCAPE LOCK) ===
+  const rotateOverlay = document.getElementById("rotateOverlay");
+  document.getElementById("btnBypassRotate").onclick = () => rotateOverlay.classList.remove("enforced");
+  document.getElementById("btnLandscape").onclick = async () => {
+    try {
+      if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape");
+      setDrawerStatus("Горизонтальный режим запрошен.");
+    } catch {
+      setDrawerStatus("Используется CSS Safe Area Landscape.");
+    }
+  };
+
+  // === УПРАВЛЕНИЕ И ДИАЛОГИ ===
+  const keys = new Set();
+  window.addEventListener("keydown", e => keys.add(e.code));
+  window.addEventListener("keyup", e => keys.delete(e.code));
+  document.querySelectorAll("[data-act]").forEach(btn => {
+    const act = btn.dataset.act;
+    const on = () => {
+      if (act === "weather") {
+        const order = ["rain", "snow", "fog"];
+        state.weather = order[(order.indexOf(state.weather) + 1) % order.length];
+        return;
+      }
+      if (act === "fov") {
+        state.first_person.fov_deg = state.first_person.fov_deg >= 95 ? 80 : state.first_person.fov_deg + 5;
+        return;
+      }
+      if (act === "bob") {
+        state.first_person.head_bob_pct = state.first_person.head_bob_pct >= 60 ? 0 : state.first_person.head_bob_pct + 15;
+        return;
+      }
+      keys.add("ACT_" + act);
+    };
+    const off = () => keys.delete("ACT_" + act);
+    btn.addEventListener("pointerdown", on);
+    btn.addEventListener("pointerup", off);
+    btn.addEventListener("pointerleave", off);
+  });
+
+  const dialogBox = document.getElementById("dialogBox");
+  const timerBar = document.getElementById("timerBar");
+  let dialogEndAt = 0;
+
+  function openDialog(title, text, seconds, choices) {
+    state.anti_save_scam.dialog_timer_lock = true;
+    dialogEndAt = performance.now() + seconds * 1000;
+    document.getElementById("dialogTitle").textContent = title;
+    document.getElementById("dialogText").textContent = text;
+    const wrap = document.getElementById("dialogChoices");
+    wrap.innerHTML = "";
+    choices.forEach(c => {
+      const b = document.createElement("button");
+      b.textContent = c.label;
+      b.onclick = () => { c.fn(); closeDialog(); };
+      wrap.appendChild(b);
+    });
+    dialogBox.style.display = "block";
+  }
+  function closeDialog() {
+    state.anti_save_scam.dialog_timer_lock = false;
+    dialogBox.style.display = "none";
+  }
+
+  document.getElementById("btnDialog").onclick = () => {
+    if (state.viewMode === "prison") {
+      openDialog("Камера СИЗО — «Чай на двоих»", "Смотрящий кивает на пайку. Сдашь контур Павла Ильича — выйдешь раньше.", 8, [
+        { label: "Отсидеть срок", fn: () => { state.prison.in_custody = false; state.prison.days_served += 14; state.prison.exit_type = "served_term"; state.viewMode = "street"; state.narrative.echo_flags.push("served_time"); }},
+        { label: "Сделка (Ильич)", fn: () => { state.prison.in_custody = false; state.prison.exit_type = "investigator_deal"; state.reputation.maks = Math.max(0, state.reputation.maks - 35); state.viewMode = "street"; Object.assign(state, migrate090To100(state)); }},
+        { label: "Побег через хоздвор", fn: () => { state.prison.in_custody = false; state.prison.exit_type = "escape"; state.wanted.wanted_live = 4; state.viewMode = "cabin"; Object.assign(state, migrate090To100(state)); }}
+      ]);
+    } else {
+      openDialog("«Седой» — у гаража № 14", "Груз в багажнике греет спину. Решай до сирены.", 7, [
+        { label: "Держать слово", fn: () => { state.reputation.respect += 8; state.wanted.wanted_bounty += 10; }},
+        { label: "Уйти в тень", fn: () => { state.viewMode = "cabin"; state.reputation.trust += 5; }}
+      ]);
+    }
+  };
+
+  document.getElementById("btnCar").onclick = () => { state.viewMode = state.viewMode === "cabin" ? "street" : "cabin"; };
+  document.getElementById("btnPrison").onclick = () => {
+    state.viewMode = "prison";
+    state.prison.in_custody = true;
+    state.prison.intake_checkpoint_id = "prison_intake";
+    state.header.checkpoint_id = "prison_intake";
+    state.narrative.world_tags.push({ id: "prison_intake_recorded", locked_for_rollback: true });
+    state.header.revision_counter += 1;
+  };
+
+  // === ПАНЕЛЬ СЕЙВОВ, БЭКАПА И МИГРАЦИИ ===
+  const drawer = document.getElementById("drawer");
+  const drawerJson = document.getElementById("drawerJson");
+  const setDrawerStatus = t => { document.getElementById("drawerStatus").textContent = t; };
+  document.getElementById("btnPanel").onclick = () => { drawer.style.display = drawer.style.display === "block" ? "none" : "block"; renderDrawer(); };
+  document.getElementById("btnCloseDrawer").onclick = () => drawer.style.display = "none";
+  function renderDrawer() {
+    drawerJson.textContent = JSON.stringify({
+      trace_id: state.trace_id,
+      header: state.header,
+      wanted: state.wanted,
+      prison: state.prison,
+      first_person: state.first_person,
+      garage_14_rebuild_box: state.garage_14_rebuild_box,
+      echo_flags: state.narrative.echo_flags,
+      cloud: state.cloud
+    }, null, 2);
+  }
+  document.getElementById("btnSaveManual").onclick = () => {
+    if (state.anti_save_scam.dialog_timer_lock) return setDrawerStatus("Отказ: активен замок таймера диалога.");
+    state.header.slot_type = "shelter_manual";
+    state.header.revision_counter += 1;
+    localStorage.setItem("likhie_save_v1", JSON.stringify(state));
+    setDrawerStatus("Shelter Save записан (rev " + state.header.revision_counter + ").");
+    renderDrawer();
+  };
+  document.getElementById("btnSaveSuspend").onclick = () => {
+    state.header.slot_type = "suspend";
+    state.header.revision_counter += 1;
+    localStorage.setItem("likhie_suspend_v1", JSON.stringify(state));
+    setDrawerStatus("Suspend Save сохранён.");
+    renderDrawer();
+  };
+  document.getElementById("btnMigrateTest").onclick = () => {
+    const mock090 = structuredClone(state);
+    mock090.header.schema_version = "0.9.0";
+    mock090.narrative.world_tags.push({ id: "sold_market_deal", locked_for_rollback: true });
+    mock090.vehicle.trunk_stash.items.push({ item_id: "extra_crate", heat_risk: 55 });
+    localStorage.setItem("likhie_backup_090.bak", JSON.stringify(mock090));
+    Object.assign(state, migrate090To100(mock090));
+    setDrawerStatus("Бэкап *.bak сохранён; миграция 0.9.0 → 1.0.0 выполнена.");
+    renderDrawer();
+  };
+  document.getElementById("btnCloudConflict").onclick = () => {
+    state.cloud.last_remote_rev = state.header.revision_counter + 2;
+    state.cloud.quarantine.push({ slot_id: state.header.slot_id, reason: "REVISION_CONFLICT_MANUAL_PICK" });
+    setDrawerStatus("Конфликт облака зафиксирован; слот в карантине.");
+    renderDrawer();
+  };
+  document.getElementById("btnEndingEval").onclick = () => {
+    const tags = new Set(state.narrative.world_tags.map(t => t.id));
+    const ending = state.narrative.echo_flags.includes("prison_deal_pavel")
+      ? "КОНЦОВКА: БУМАГА ВМЕСТО РЕШЁТКИ"
+      : tags.has("prison_intake_recorded") && state.wanted.wanted_live >= 3
+        ? "КОНЦОВКА: ТЕНЬ ЗА СПИНОЙ"
+        : "КОНЦОВКА: СВОЙ ПУТЬ В ЗАРЕЧЕНСКЕ";
+    setDrawerStatus(ending);
+  };
+  document.getElementById("btnExportTrace").onclick = () => {
+    const blob = new Blob([JSON.stringify({ trace_id: state.trace_id, state }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.trace_id}.json`;
+    a.click();
+    setDrawerStatus(`Экспортирован ${state.trace_id}.json`);
+  };
+
+  // === РЕНДЕР FPP ===
+  const canvas = document.getElementById("view");
+  const ctx = canvas.getContext("2d");
+  const map = [
+    [1,1,1,1,1,1,1,1],
+    [1,0,0,0,2,0,0,1],
+    [1,0,3,0,0,0,0,1],
+    [1,0,0,0,0,2,0,1],
+    [1,1,0,1,1,1,0,1],
+    [1,1,1,1,1,1,1,1]
+  ];
+  const drops = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), v: 0.4 + Math.random() * 0.8 }));
+  let lastT = performance.now();
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    const lod = autoLod.record(dt * 1000, now);
+
+    const dpr = (window.devicePixelRatio || 1) * lod.scale;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
+    }
+
+    const moveSpd = (state.viewMode === "cabin" ? 3.2 : 2.1) * dt;
+    const turnSpd = 1.9 * dt;
+    if (keys.has("KeyA") || keys.has("ACT_left") || keys.has("ACT_turnL")) state.player.angle -= turnSpd;
+    if (keys.has("KeyD") || keys.has("ACT_right") || keys.has("ACT_turnR")) state.player.angle += turnSpd;
+    const dx = Math.cos(state.player.angle) * moveSpd, dy = Math.sin(state.player.angle) * moveSpd;
+    if (keys.has("KeyW") || keys.has("ACT_fwd")) {
+      const nx = state.player.x + dx, ny = state.player.y + dy;
+      if (map[Math.floor(ny)]?.[Math.floor(nx)] === 0) { state.player.x = nx; state.player.y = ny; }
+    }
+    if (keys.has("KeyS") || keys.has("ACT_back")) {
+      const nx = state.player.x - dx, ny = state.player.y - dy;
+      if (map[Math.floor(ny)]?.[Math.floor(nx)] === 0) { state.player.x = nx; state.player.y = ny; }
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.52);
+    sky.addColorStop(0, "#0b1018"); sky.addColorStop(1, "#27303f");
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h * 0.52);
+    ctx.fillStyle = "#14181f"; ctx.fillRect(0, h * 0.52, w, h * 0.48);
+
+    if (state.viewMode === "prison") {
+      ctx.fillStyle = "#1b1e23"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#2b2f36"; ctx.fillRect(w * 0.15, h * 0.2, w * 0.7, h * 0.65);
+      ctx.strokeStyle = "#0e1013"; ctx.lineWidth = 10;
+      for (let x = w * 0.2; x <= w * 0.8; x += w * 0.075) {
+        ctx.beginPath(); ctx.moveTo(x, h * 0.15); ctx.lineTo(x, h * 0.9); ctx.stroke();
+      }
+    } else {
+      const fov = (state.first_person.fov_deg * Math.PI) / 180;
+      const bob = Math.sin(now * 0.008) * (state.first_person.head_bob_pct / 100) * 6;
+      const cols = Math.min(240, Math.floor(w / 3));
+      for (let i = 0; i < cols; i++) {
+        const rayA = state.player.angle - fov / 2 + (i / cols) * fov;
+        let dist = 0, hit = 0;
+        while (dist < 10 && !hit) {
+          dist += 0.06;
+          hit = map[Math.floor(state.player.y + Math.sin(rayA) * dist)]?.[Math.floor(state.player.x + Math.cos(rayA) * dist)] || 0;
+        }
+        const wallH = Math.min(h, (h / Math.max(0.2, dist)) * 0.85);
+        const shade = Math.max(24, 150 - dist * 14);
+        ctx.fillStyle = hit === 2 ? `rgb(${shade+30},${shade},${shade-20})` : hit === 3 ? `rgb(${shade-20},${shade+20},${shade})` : `rgb(${shade},${shade+4},${shade+12})`;
+        ctx.fillRect((i / cols) * w, h * 0.5 - wallH / 2 + bob, w / cols + 1, wallH);
+      }
+    }
+
+    const activeDrops = Math.floor(drops.length * lod.rain);
+    ctx.strokeStyle = state.weather === "snow" ? "rgba(235,245,255,0.75)" : "rgba(170,205,240,0.45)";
+    ctx.lineWidth = state.weather === "snow" ? 2.5 : 1.2;
+    for (let i = 0; i < activeDrops; i++) {
+      const d = drops[i];
+      d.y += d.v * dt * (state.weather === "snow" ? 0.35 : 1.6);
+      d.x -= dt * 0.12;
+      if (d.y > 1) { d.y = 0; d.x = Math.random(); }
+      const px = d.x * w, py = d.y * h;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - 3, py + (state.weather === "snow" ? 3 : 14)); ctx.stroke();
+    }
+
+    if (state.viewMode === "cabin") {
+      ctx.fillStyle = "rgba(12,14,18,0.88)"; ctx.fillRect(0, h * 0.78, w, h * 0.22);
+      ctx.strokeStyle = "#8d99ae"; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(w * 0.5, h * 0.92, Math.min(w, h) * 0.24, Math.PI, 0); ctx.stroke();
+      if (state.wanted.wanted_live >= 3 && Math.sin(now * 0.025) > 0) {
+        ctx.fillStyle = "rgba(217, 83, 79, 0.14)"; ctx.fillRect(0, 0, w, h);
+      }
+    }
+
+    if (state.anti_save_scam.dialog_timer_lock) {
+      const left = Math.max(0, (dialogEndAt - now) / 1000);
+      timerBar.style.width = Math.min(100, (left / 8) * 100) + "%";
+      document.getElementById("dialogTimerTxt").textContent = left.toFixed(1) + " с";
+      if (left <= 0) closeDialog();
+    }
+
+    document.getElementById("hudMode").innerHTML = `FPP: <strong>${state.viewMode.toUpperCase()}</strong> (FOV ${state.first_person.fov_deg}° / Bob ${state.first_person.head_bob_pct}%)`;
+    document.getElementById("hudWanted").innerHTML = `РОЗЫСК: <strong>${state.wanted.wanted_live}</strong> | ОРИЕНТИРОВКА: <strong>${state.wanted.wanted_bounty}</strong>`;
+    document.getElementById("hudWeather").innerHTML = `ПОГОДА: <strong>${state.weather.toUpperCase()}</strong> | Scale: <strong>${lod.scale}</strong>`;
+    document.getElementById("hudLock").style.display = state.anti_save_scam.dialog_timer_lock ? "block" : "none";
+    document.getElementById("hudFps").innerHTML = `FPS: <strong>${lod.avg.toFixed(0)}</strong> (1% low: <strong>${lod.p1Low.toFixed(0)}</strong>)`;
+
+    ctx.restore();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
